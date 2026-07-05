@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mobile Video Karaoke Mixer</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #121212;
+            color: #ffffff;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        h2 { color: #00adb5; margin-bottom: 5px; }
+        .subtitle { color: #888; font-size: 14px; margin-bottom: 20px; text-align: center;}
+        .container {
+            width: 100%;
+            max-width: 500px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        video {
+            width: 100%;
+            border-radius: 8px;
+            background-color: #000;
+            display: none; /* Hidden until a video is loaded */
+        }
+        .controls {
+            background-color: #222831;
+            padding: 15px;
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        label { font-size: 14px; color: #eeeeee; font-weight: bold; }
+        input[type="range"] { width: 100%; }
+        
+        /* Custom file input styling for mobile */
+        .file-label {
+            background-color: #393e46;
+            color: white;
+            padding: 12px;
+            border-radius: 8px;
+            text-align: center;
+            font-weight: bold;
+            cursor: pointer;
+            border: 2px dashed #00adb5;
+        }
+        input[type="file"] { display: none; }
+
+        button {
+            background-color: #00adb5;
+            color: white;
+            border: none;
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        button:disabled { background-color: #393e46; color: #888; cursor: not-allowed; }
+        .status {
+            font-size: 13px;
+            color: #ff2e63;
+            text-align: center;
+            line-height: 1.4;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Karaoke Mixer Pro</h2>
+    <div class="subtitle">Upload video -> Connect Mic -> Sing</div>
+    
+    <label class="file-label" id="file-label-text" for="video-upload">
+        📁 Choose Video from Device
+    </label>
+    <input type="file" id="video-upload" accept="video/*">
+
+    <video id="bg-video" controls playsinline></video>
+
+    <div class="controls">
+        <button id="start-btn" disabled>1. Load a Video First</button>
+        
+        <div class="control-group">
+            <label for="mic-volume">Microphone Volume</label>
+            <input type="range" id="mic-volume" min="0" max="2" step="0.1" value="1" disabled>
+        </div>
+
+        <div class="control-group">
+            <label for="video-volume">Video Volume</label>
+            <input type="range" id="video-volume" min="0" max="2" step="0.1" value="1" disabled>
+        </div>
+    </div>
+    
+    <p class="status" id="status-text">Please select an MP4/video file to begin.</p>
+</div>
+
+<script>
+    const videoUpload = document.getElementById('video-upload');
+    const fileLabelText = document.getElementById('file-label-text');
+    const startBtn = document.getElementById('start-btn');
+    const video = document.getElementById('bg-video');
+    const micSlider = document.getElementById('mic-volume');
+    const videoSlider = document.getElementById('video-volume');
+    const statusText = document.getElementById('status-text');
+
+    let audioCtx;
+    let micGainNode;
+    let videoGainNode;
+    let videoSource;
+
+    // Handle Local Video Selection
+    videoUpload.addEventListener('change', (event) => {
+        const file = event.target.files[0];
+        if (file) {
+            // Create a local blob URL for the video file
+            const fileURL = URL.createObjectURL(file);
+            video.src = fileURL;
+            video.style.display = "block"; // Show video player
+            
+            fileLabelText.textContent = `Selected: ${file.name.substring(0, 20)}...`;
+            fileLabelText.style.borderColor = "#4e9f3d";
+            
+            // Enable the Audio initialization step
+            startBtn.disabled = false;
+            startBtn.textContent = "2. Initialize Microphone & Mixer";
+            statusText.textContent = "Video loaded. Now tap the button above to link your microphone.";
+            statusText.style.color = "#eeeeee";
+        }
+    });
+
+    // Handle Audio Setup & Microphone Permissions
+    startBtn.addEventListener('click', async () => {
+        // Initialize Web Audio Context
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        try {
+            // Request Microphone with mobile-optimized settings
+            const stream = await navigator.mediaDevices.getUserMedia({ 
+                audio: {
+                    echoCancellation: false, 
+                    noiseSuppression: false,
+                    autoGainControl: false
+                } 
+            });
+
+            // Setup Mic Input Node
+            const micSource = audioCtx.createMediaStreamSource(stream);
+            micGainNode = audioCtx.createGain();
+            micSource.connect(micGainNode);
+            micGainNode.connect(audioCtx.destination);
+
+            // Setup Video Input Node (Only create once)
+            if (!videoSource) {
+                videoSource = audioCtx.createMediaElementSource(video);
+            }
+            videoGainNode = audioCtx.createGain();
+            videoSource.connect(videoGainNode);
+            videoGainNode.connect(audioCtx.destination);
+
+            // Activate UI Controls
+            micSlider.disabled = false;
+            videoSlider.disabled = false;
+            startBtn.disabled = true;
+            startBtn.textContent = "🎤 Mixer Fully Active";
+            
+            statusText.textContent = "Success! Mic and Video are mixed. Play your video and sing away!";
+            statusText.style.color = "#00adb5";
+
+            // Mobile safeguard: Force resume audio context if browser paused it
+            if (audioCtx.state === 'suspended') {
+                await audioCtx.resume();
+            }
+
+        } catch (err) {
+            console.error("Permission Error:", err);
+            statusText.style.color = "#ff2e63";
+            if (window.location.protocol !== 'https:') {
+                statusText.innerHTML = "<strong>Error:</strong> Microphone access BLOCKED because this page is not running on <strong>HTTPS</strong>. Mobile devices require a secure connection.";
+            } else {
+                statusText.innerHTML = "<strong>Error:</strong> Mic access denied. Please check your browser's site settings permission for this URL.";
+            }
+        }
+    });
+
+    // Real-time volume controls
+    micSlider.addEventListener('input', (e) => {
+        if (micGainNode) micGainNode.gain.value = e.target.value;
+    });
+
+    videoSlider.addEventListener('input', (e) => {
+        if (videoGainNode) videoGainNode.gain.value = e.target.value;
+    });
+</script>
+
+</body>
+</html>
